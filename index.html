@@ -335,7 +335,7 @@ input.wtin{width:78px;text-align:right;padding:4px 6px}
     <div><div class="t1">AI・DX定例会</div><div class="t2">スケジュール ・ 議事録 ・ 資料 ・ メッセージ</div></div>
   </div>
   <div class="top-right">
-    <span id="mode" class="mode"></span>
+    <span id="mode" class="mode"></span><span class="mode" style="margin-left:6px;font-weight:700">v<span id="appver"></span></span>
     <button id="syncBtn" class="icon-btn" data-act="sync" title="最新の状態に更新"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;transform-origin:50% 50%"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
     <button class="mebox" id="mebox" data-act="nav" data-v="settings"></button>
   </div>
@@ -356,8 +356,8 @@ input.wtin{width:78px;text-align:right;padding:4px 6px}
    設定：公開版では GAS のURLをHTMLに書きません。
    配布する「専用リンク（…/#gas=URL）」を最初に1回開くと、その端末に保存されます。
    ============================================================ */
-const DEFAULT_GAS_URL = '';  // 公開版：URLは埋め込まない（専用リンク #gas=… から各端末に保存）
-const APP_VERSION = '55';
+const DEFAULT_GAS_URL = '';  // 直接配布版：URLを埋め込み済み（GitHubには載せないこと）
+const APP_VERSION = '57';
 
 const LSK = {cache:'aidx_cache_v1', data:'aidx_data_v1', me:'aidx_me', gas:'aidx_gas_url', seen:'aidx_msg_seen'};
 const TABLES = ['members','meetings','minutes','files','messages','polls','answers','worktime'];
@@ -634,7 +634,7 @@ function banner(){
   return '';
 }
 function renderTop(){
-  const md = $('#mode');
+  const md = $('#mode'); { const av = document.getElementById('appver'); if(av) av.textContent = APP_VERSION; }
   if(S.error){ md.className = 'mode err'; md.textContent = '接続エラー'; }
   else if(isRemote()){ md.className = 'mode remote'; md.textContent = '共有モード' + (S.lastSync ? ' ・ '+pad(S.lastSync.getHours())+':'+pad(S.lastSync.getMinutes())+'更新' : ''); }
   else { md.className = 'mode local'; md.textContent = 'ローカルモード'; }
@@ -923,6 +923,7 @@ function askMail(subject, text, names){
     ov.querySelector('[data-mail=yes]').focus();
   });
 }
+function slotsText(sl){ const a=(sl||[]).slice().sort((x,y)=>(x.date+(x.start||'')).localeCompare(y.date+(y.start||''))); if(!a.length) return 'なし'; const t=a.slice(0,8).map(x=>'・'+slotLabel(x)).join('\n'); return t+(a.length>8?`\n　ほか${a.length-8}件`:''); }
 function meetWhen(mt){ return `${fmtDate(mt.date)}${fmtTime(mt)?' '+fmtTime(mt):''}`; }
 const isGeneralFile = f => f.category !== '議事次第' && f.category !== '議事録' && !f.private;
 function refFields(ref){ ref = ref || ''; return ref.startsWith('poll:') ? {meetingId:'', pollId:ref.slice(5)} : {meetingId:ref, pollId:''}; }
@@ -1042,6 +1043,7 @@ function nextRound(){
   const mx = Math.max(0, ...S.data.meetings.map(m => roundOf(m.title)), ...S.data.polls.map(p => Number(p.round) || roundOf(p.title)));
   return mx ? mx + 1 : '';
 }
+function sortSlotArr(a){ return [...a].sort((x,y) => (x.date+(x.start||'')).localeCompare(y.date+(y.start||''))); }
 function slotLabel(s){ return `${fmtDate(s.date,true)} ${s.start||''}${s.end?'〜'+s.end:''}`; }
 function sortedSlots(p){ return [...p.slots].sort((a,b) => (a.date+(a.start||'')).localeCompare(b.date+(b.start||''))); }
 function slotHint(s){
@@ -1173,7 +1175,7 @@ function pollDetail(p){
     ${comments?`<div class="card"><h3>コメント</h3><div class="list">${comments}</div></div>`:''}</div>`;
 }
 function slotChips(){
-  const ss = [...S.draftSlots].sort((a,b) => (a.date+(a.start||'')).localeCompare(b.date+(b.start||'')));
+  const ss = sortSlotArr(S.draftSlots);
   if(!ss.length) return '<span class="muted small">まだ候補がありません</span>';
   const dates = [...new Set(ss.map(s => s.date))];
   return `<div class="inline" style="justify-content:space-between;margin-bottom:6px"><span class="small muted">候補 ${ss.length}件（${dates.length}日）</span><button class="btn sm danger" data-act="clearSlots">すべて削除</button></div>
@@ -1511,7 +1513,7 @@ const ACT = {
         <div class="f"><label>候補の時間帯：最も早い開始</label><input type="time" class="inp" id="g_start" value="09:00"></div><div class="f"><label>候補の時間帯：最も遅い終了</label><input type="time" class="inp" id="g_end" value="18:00"></div></div>
         <div class="small muted" style="margin:-4px 0 10px">開始は毎時00分で、1時間ずつずらして候補を作ります。終了時刻は会議の終了時刻です。<br>例：13:00〜17:00・2時間 → 13:00〜15:00 ／ 14:00〜16:00 ／ 15:00〜17:00</div>
         <div class="f"><label>曜日</label><div class="checks" id="g_wd">${[1,2,3,4,5,6,0].map(i => `<label><input type="checkbox" value="${i}" ${i>=1&&i<=5?'checked':''}>${WD[i]}</label>`).join('')}</div></div>
-        <div class="checks" style="margin-bottom:8px"><label><input type="checkbox" id="g_exh" checked>会社の休日を除く</label><label><input type="checkbox" id="g_exe">工程会議・売上報告会の日を除く</label></div>
+        <div class="checks" style="margin-bottom:8px"><label><input type="checkbox" id="g_exh" checked>会社の休日を除く</label></div>
         <button class="btn sm" data-act="genSlots">候補を追加</button></div>
       <div class="box" style="margin-bottom:12px"><b style="font-size:13px">1件ずつ追加</b>
         <div class="inline" style="margin-top:8px"><input type="date" class="inp" id="a_date" style="width:auto" value="${ymd(d0)}"><input type="time" class="inp" id="a_start" style="width:auto" value="${esc(st)}"><span>〜</span><input type="time" class="inp" id="a_end" style="width:auto" value="${esc(en)}"><button class="btn sm" data-act="addSlot">追加</button></div></div>
@@ -1525,11 +1527,11 @@ const ACT = {
     const times = []; for(let t = Math.ceil(w0/60)*60; t + dur <= w1; t += 60) times.push([t, t+dur]);
     if(!times.length){ toast('この時間帯には会議予定時間が収まりません','err'); return; }
     const wds = [...document.querySelectorAll('#g_wd input:checked')].map(i => Number(i.value));
-    const exh = $('#g_exh').checked, exe = $('#g_exe').checked;
+    const exh = $('#g_exh').checked;
     let add = 0;
     for(let d = parseYmd(from); ymd(d) <= to; d.setDate(d.getDate()+1)){
       if(!wds.includes(d.getDay())) continue; const ds = ymd(d); const c = coInfo(ds);
-      if(c && ((exh && c.hol) || (exe && (c.kou || c.uri)))) continue;
+      if(c && (exh && c.hol)) continue;
       times.forEach(([s,e]) => {
         const st = fmtMin(s); if(S.draftSlots.some(x => x.date === ds && x.start === st)) return;
         S.draftSlots.push({id:uid()+add, date:ds, start:st, end:fmtMin(e)}); add++;
@@ -1560,10 +1562,10 @@ const ACT = {
         el.disabled = true;
         try{
           for(const a of S.data.answers.filter(x => x.pollId === p.id)) await delRec('answers', a.id);
-          Object.assign(p, {title, round, place:val('p_place').trim(), agenda:val('p_agenda'), deadline:val('p_dead'), slots:[...S.draftSlots], duration:S.draftDur || p.duration || 0, prevSlot:'', reCount:(p.reCount||0)+1});
+          const oldSlots = (p.slots||[]).slice(); Object.assign(p, {title, round, place:val('p_place').trim(), agenda:val('p_agenda'), deadline:val('p_dead'), slots:sortSlotArr(S.draftSlots), duration:S.draftDur || p.duration || 0, prevSlot:'', reCount:(p.reCount||0)+1});
           await saveRec('polls', p);
           Object.keys(S.pollDraft).filter(k => k.startsWith(p.id + '_')).forEach(k => delete S.pollDraft[k]);
-          if(notify) await postNotice(`【日程再調整（${p.reCount}回目）】${p.title}の候補日を設定し直しました。\n${reason?'理由：'+reason+'\n':''}「日程調整」の画面から、あらためて回答をお願いします。`);
+          if(notify) await postNotice(`【日程再調整（${p.reCount}回目）】${p.title}の候補日を設定し直しました。\n${p.prevWhen?'前回確定：'+p.prevWhen+'（取消）\n':''}\n【変更前の候補日】\n${slotsText(oldSlots)}\n\n【変更後の候補日】\n${slotsText(p.slots)}\n\n${reason?'理由：'+reason+'\n':''}「日程調整」の画面から、あらためて回答をお願いします。`);
           closeModal(); S.view = 'poll'; S.selPoll = p.id; render(); toast(`日程を再調整します（${p.reCount}回目）。メンバーに回答を依頼してください`);
         }catch(e){ el.disabled = false; }
         return;
@@ -1571,7 +1573,7 @@ const ACT = {
       const oldIds = new Set(p.slots.map(s => s.id)); const added = S.draftSlots.filter(s => !oldIds.has(s.id)).length;
       const subs = S.data.answers.filter(a => a.pollId === p.id && a.submitted);
       if(added && subs.length && !confirm(`候補を${added}件追加すると、回答済みの${subs.length}名は「未回答」に戻り、再回答が必要になります（これまでの×・△の入力は残ります）。\n\nこの内容で保存しますか？`)) return;
-      Object.assign(p, {title, round, place:val('p_place').trim(), agenda:val('p_agenda'), deadline:val('p_dead'), slots:[...S.draftSlots], duration:S.draftDur || p.duration || 0});
+      Object.assign(p, {title, round, place:val('p_place').trim(), agenda:val('p_agenda'), deadline:val('p_dead'), slots:sortSlotArr(S.draftSlots), duration:S.draftDur || p.duration || 0});
       el.disabled = true;
       try{
         await saveRec('polls', p);
@@ -1581,7 +1583,7 @@ const ACT = {
       }catch(e){ el.disabled = false; }
       return;
     }
-    const rec = {id:uid(), title, round, place:val('p_place').trim(), agenda:val('p_agenda'), deadline:val('p_dead'), slots:[...S.draftSlots], duration:S.draftDur||0, status:'open', confirmedSlot:'', meetingId:'', createdBy:S.me, createdAt:nowISO()};
+    const rec = {id:uid(), title, round, place:val('p_place').trim(), agenda:val('p_agenda'), deadline:val('p_dead'), slots:sortSlotArr(S.draftSlots), duration:S.draftDur||0, status:'open', confirmedSlot:'', meetingId:'', createdBy:S.me, createdAt:nowISO()};
     el.disabled = true;
     try{
       await saveRec('polls', rec);
@@ -1626,9 +1628,9 @@ const ACT = {
     const mt = {id:uid(), title:p.title, date:s.date, start:s.start||'', end:s.end||'', place:p.place||'', agenda:p.agenda||'', attendance:att, cancelled:false, createdBy:S.me, createdAt:nowISO()};
     try{
       await saveRec('meetings', mt);
-      p.status = 'closed'; p.confirmedSlot = s.id; p.meetingId = mt.id; p.prevSlot = ''; await saveRec('polls', p);
+      const prevWhen = p.prevWhen || ''; p.status = 'closed'; p.confirmedSlot = s.id; p.meetingId = mt.id; p.prevSlot = ''; p.prevWhen = ''; await saveRec('polls', p);
       for(const fl of S.data.files.filter(x => x.pollId === p.id)){ fl.meetingId = mt.id; fl.pollId = ''; await saveRec('files', fl); }
-      await postNotice(`【日程決定】${mt.title}の日程が決まりました。\n日時：${meetWhen(mt)}${mt.place?'\n場所：'+mt.place:''}\n全員出席の予定です（欠席・未定の場合のみ、スケジュールの定例会の詳細から変更できます）。`);
+      await postNotice(prevWhen ? `【日程変更】${mt.title}の日程が変更になりました。\n変更前：${prevWhen}\n変更後：${meetWhen(mt)}${mt.place?'\n場所：'+mt.place:''}\n全員出席の予定です（欠席・未定の場合のみ、スケジュールの定例会の詳細から変更できます）。` : `【日程決定】${mt.title}の日程が決まりました。\n日時：${meetWhen(mt)}${mt.place?'\n場所：'+mt.place:''}\n全員出席の予定です（欠席・未定の場合のみ、スケジュールの定例会の詳細から変更できます）。`);
       render(); toast('日程を確定し、スケジュールに登録しました。全員にメッセージで通知しました');
     }catch(e){}
   },
@@ -1655,11 +1657,11 @@ const ACT = {
         for(const fl of S.data.files.filter(x => x.meetingId === mt.id)){ fl.meetingId = ''; fl.pollId = p.id; await saveRec('files', fl); }
         await delRec('meetings', mt.id);
       }
-      p.status = 'open'; p.prevSlot = p.confirmedSlot || ''; p.confirmedSlot = ''; p.meetingId = ''; p.reCount = (p.reCount||0) + 1;
+      p.status = 'open'; p.prevSlot = p.confirmedSlot || ''; p.prevWhen = mt ? meetWhen(mt) : (p.prevWhen||''); p.confirmedSlot = ''; p.meetingId = ''; p.reCount = (p.reCount||0) + 1;
       await saveRec('polls', p);
       if(notify){
-        const when = mt ? `（${fmtDate(mt.date)} ${fmtTime(mt)}）` : '';
-        await postNotice(`【日程再調整】${p.title}${when}を取り消し、日程調整を再開しました。\n${reason?'理由：'+reason+'\n':''}「日程調整」の画面から、あらためて回答をお願いします。`);
+        const when = p.prevWhen;
+        await postNotice(`【日程再調整】${p.title}の日程を再調整します。\n${when?'変更前：'+when+'\n変更後：調整中（決まり次第お知らせします）\n':''}${reason?'理由：'+reason+'\n':''}「日程調整」の画面から、あらためて回答をお願いします。`);
       }
       closeModal(); S.view = 'poll'; S.selPoll = p.id; render(); toast('日程調整を再開しました');
     }catch(e){ el.disabled = false; }
