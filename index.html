@@ -348,6 +348,12 @@ input.wtin{width:78px;text-align:right;padding:4px 6px}
   table.wt td .wtnote{display:block;margin:3px 0 0;white-space:normal;max-width:132px;width:fit-content}
   input.wtin{width:64px}
 }
+
+.snapbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#e0a33a;color:#3b2a00;padding:10px 14px;border-radius:10px 10px 0 0;position:sticky;top:0;z-index:5}
+.snapbar .btn{background:#fff;color:#3b2a00;border-color:#fff}
+.snapbox{background:#fff3d3;border:2px solid #e0a33a;border-top:none;border-radius:0 0 12px 12px;padding:12px;filter:sepia(.45) saturate(.9)}
+.snapbox [data-act]:not([data-act=wtTab]){pointer-events:none;opacity:.55}
+.snapbox .wt-tabs button[data-act=wtTab]{pointer-events:auto;opacity:1}
 </style>
 </head>
 <body>
@@ -379,7 +385,7 @@ input.wtin{width:78px;text-align:right;padding:4px 6px}
    配布する「専用リンク（…/#gas=URL）」を最初に1回開くと、その端末に保存されます。
    ============================================================ */
 const DEFAULT_GAS_URL = '';  // 直接配布版：URLを埋め込み済み（GitHubには載せないこと）
-const APP_VERSION = '70';
+const APP_VERSION = '75';
 
 const LSK = {cache:'aidx_cache_v1', data:'aidx_data_v1', me:'aidx_me', gas:'aidx_gas_url', seen:'aidx_msg_seen'};
 const TABLES = ['members','meetings','minutes','files','messages','polls','answers','worktime'];
@@ -1462,6 +1468,21 @@ function askMe(){
 
 /* ---------- actions ---------- */
 const ACT = {
+  wtSnapSave: async () => { const p = S.wtPeriod, d = new Date(), z = n => String(n).padStart(2, '0');
+    const name = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
+    const arr = wtSnapScope(p).map(r => JSON.parse(JSON.stringify(r)));
+    await saveRec('worktime', {id:'wtsnap_' + Date.now().toString(36), period:p, memberId:'__snap__', hours:{name, data:JSON.stringify(arr)}, items:[]});
+    toast(`保存しました（${name}）`); },
+  wtSnapOpen: () => wtSnapModal(),
+  wtSnapView: el => { const r = S.data.worktime.find(x => x.id === el.dataset.id); if(!r) return; S.snapView = r.id; S.wtPeriod = Number(r.period); closeModal(); render(); window.scrollTo(0, 0); },
+  wtSnapExit: () => { S.snapView = null; render(); },
+  wtSnapLoad: async el => { const r = S.data.worktime.find(x => x.id === el.dataset.id); if(!r) return; const i = wtSnapInfo(r); const p = S.wtPeriod;
+    if(!confirm(`「${r.hours.name}」の保存データを読み込みます。\nいまの${p}期のAI業務実績（時間実績・施策）は、この内容に置き換わります。\nよろしいですか？（読み込む前の状態は、自動では残りません）`)) return;
+    const keep = new Set(i.arr.map(x => x.id));
+    for(const c of wtSnapScope(p)) if(!keep.has(c.id)) await delRec('worktime', c.id);
+    await saveMany(i.arr.map(x => ({table:'worktime', record:x})));
+    S.snapView = null; closeModal(); render(); toast('読み込みました'); },
+  wtSnapDel: async el => { const r = S.data.worktime.find(x => x.id === el.dataset.id); if(!r) return; if(!confirm(`保存データ「${r.hours.name}」を削除します。元に戻せません。`)) return; await delRec('worktime', r.id); wtSnapModal(); },
   wtTab: el => { S.wtTab = el.dataset.t; render(); },
   msMemOpen: () => {
     const L = msMems() || [], cand = activeMembers().filter(m => !L.some(x => x.mid === m.id || x.n === msNormName(m.name)));
@@ -1932,12 +1953,13 @@ const CHG = {
     if(f === 'done') d.done = el.checked; else if(f === 'no'){ const v = el.value.trim(); d.no = v === '' ? '' : (isFinite(Number(v)) ? Number(v) : d.no); }
     else d[f] = f === 'note' ? el.value : el.value.trim();
     await msSave(S.wtPeriod, d); if(f === 'note') return; if(f === 'title'){ msRefresh(); return; } render(); },
+  msTot: async el => { const d = msGet(el.dataset.id); if(!d) return; const f = el.dataset.f; const v = wtNormNum(el.value); if(isNaN(v)){ toast('数字で入力してください（例：1.5）','err'); render(); return; }
+    d[f] = v; await msSave(S.wtPeriod, d); render(); },
   msRow: async el => { const d = msGet(el.dataset.id); if(!d) return; const k = Number(el.dataset.k), f = el.dataset.f, x = d.rows[k]; if(!x) return;
     if(f === 'n'){ x.n = msNormName(el.value); el.value = x.n; await msSave(S.wtPeriod, d); render(); return; }
     const v = wtNormNum(el.value); if(isNaN(v)){ toast('数字で入力してください（例：1.5）','err'); el.value = x[f] ? wtFmt(x[f]) : ''; return; }
     x[f] = v; el.value = v ? wtFmt(v) : ''; await msSave(S.wtPeriod, d);
-    const tr = el.closest('tr'); if(tr && tr.children[3]) tr.children[3].innerHTML = `<b>${msH(x.a + x.f)}</b>`;
-    const sub = el.closest('table') && el.closest('table').querySelector('tr.sub'); if(sub){ const A = d.rows.reduce((s, y) => s + y.a, 0), F = d.rows.reduce((s, y) => s + y.f, 0); sub.children[1].textContent = msH(A); sub.children[2].textContent = msH(F); sub.children[3].textContent = msH(A + F); }
+    const sub = el.closest('table') && el.closest('table').querySelector('tr.sub'); if(sub){ sub.children[1].textContent = msH(d.rows.reduce((q, y) => q + y.f, 0)); sub.children[2].innerHTML = `<b>${msH(d.rows.reduce((q, y) => q + msEst(y), 0))}</b>`; }
     msRefresh(); },
   wtGroupEdit: async el => { await wtSetGroup(el.dataset.id, el.value); render(); ACT.wtAddOpen(); },
   wtGuestName: async el => { const v = el.value.trim(), it = wtCfgItems(); const x = it.find(y => y.t === el.dataset.id); if(!x) return;
@@ -2047,6 +2069,15 @@ function wtRec(p, mid){ return S.data.worktime.find(r => r.id === wtId(p, mid));
 function wtHours(p, mid, i){ const r = wtRec(p, mid); const v = r && r.hours ? Number(r.hours[i]) : 0; return isFinite(v) ? v : 0; }
 function wtSum(p, mid, idx){ return idx.reduce((a, i) => a + wtHours(p, mid, i), 0); }
 function wtFmt(n, dash){ if(!n) return dash ? '–' : '0'; return String(Math.round(n * 100) / 100); }
+/* ---------- AI業務実績の保存データ（この期のこのページだけ） ---------- */
+function wtSnapScope(p){ return S.data.worktime.filter(r => r.memberId !== '__snap__' && (r.id === WT_CFG_ID || r.id === WT_GRP_ID || r.id === MS_MEM_ID || (Number(r.period) === p && (r.memberId === '__ms__' || String(r.id).startsWith('wt' + p + '_'))))); }
+function wtSnaps(p){ return S.data.worktime.filter(r => r.memberId === '__snap__' && Number(r.period) === p && r.hours && typeof r.hours === 'object').sort((a, b) => String(b.hours.name).localeCompare(String(a.hours.name))); }
+function wtSnapInfo(r){ try{ const arr = JSON.parse(r.hours.data || '[]'); return {arr, ms:arr.filter(x => x.memberId === '__ms__').length, wt:arr.filter(x => String(x.id).startsWith('wt' + r.period + '_')).length}; }catch(e){ return {arr:[], ms:0, wt:0}; } }
+function wtSnapModal(){
+  const p = S.wtPeriod, L = wtSnaps(p);
+  const body = L.length ? `<div class="small muted" style="margin-bottom:8px">${p}期の保存データ（新しい順）。「閲覧」は、その時点の内容を色を変えて見るだけです（変更されません）。「読み込み」は、いまのデータをその時点の内容に置き換えます。</div><div style="display:flex;flex-direction:column;gap:6px">${L.map(r => { const i = wtSnapInfo(r); return `<div class="inline" style="gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px"><span style="flex:1"><b>${esc(r.hours.name)}</b><div class="small muted">時間実績 ${i.wt}人分／施策 ${i.ms}件</div></span><button class="btn sm primary" data-act="wtSnapView" data-id="${r.id}">閲覧</button><button class="btn sm" data-act="wtSnapLoad" data-id="${r.id}">読み込み</button><button class="btn sm ghost" data-act="wtSnapDel" data-id="${r.id}">削除</button></div>`; }).join('')}</div>` : '<div class="empty">保存データはまだありません。「💾 データ保存」で作れます。</div>';
+  openModal('保存データ閲覧', body, '<button class="btn" data-act="closeModal">閉じる</button>');
+}
 const WT_Q = [[0,1,2],[3,4,5],[6,7,8],[9,10,11]];
 function wtGroups(p, unit){
   const M = wtMonths(p);
@@ -2107,12 +2138,22 @@ function wtItemsHtml(p, m){
   return `<div class="wt-person"><h4>${avatar(m.id, 24)}${esc(m.name)}<span class="tag ${items.length >= WT_MAX_ITEMS ? 'orange' : ''}">${items.length} / ${WT_MAX_ITEMS} 項目</span></h4>${rows.join('')}</div>`;
 }
 VIEWS.worktime = () => {
+  const sr = S.snapView && S.data.worktime.find(x => x.id === S.snapView);
+  if(!sr || !sr.hours){ S.snapView = null; return wtViewReal(); }
+  const real = S.data.worktime, info = wtSnapInfo(sr); let h;
+  S.data.worktime = info.arr.concat(real.filter(x => x.id === MS_SEED_FLAG));
+  try{ h = wtViewReal(); } finally{ S.data.worktime = real; }
+  setTimeout(() => document.querySelectorAll('.snapbox input,.snapbox select,.snapbox textarea').forEach(e => { e.disabled = true; }), 0);
+  return `<div class="snapbar"><div><b>📂 過去のデータを閲覧中：${esc(sr.hours.name)}</b><div class="small">この画面は保存時点の内容です（変更はできません）。いまのデータは変わっていません。</div></div><div class="inline" style="gap:6px"><button class="btn sm" data-act="wtSnapExit">現在のデータに戻る</button><button class="btn sm" data-act="wtSnapLoad" data-id="${sr.id}">このデータを読み込む</button></div></div><div class="snapbox">${h}</div>`;
+};
+const wtViewReal = () => {
   if(!S.wtPeriod) S.wtPeriod = wtCurPeriod();
   const p = S.wtPeriod, T = wtTargets();
   const miss = WT_NAMES.filter(n => !activeMembers().some(m => (m.name||'').includes(n)));
   const unitBtn = (k, l) => `<button class="${S.wtUnit === k ? 'on yes' : ''}" data-act="wtUnit" data-u="${k}">${l}</button>`;
   return `<div class="page-h"><div><h2>AI業務実績集計</h2><div class="sub">${S.wtTab === 'ms' ? '施策ごとに、担当者の実績時間と今後の予定時間を管理します' : '月度は前月21日〜当月20日（例：9月度 = 8/21〜9/20）。時間は手入力です'}</div></div>
       <div class="inline"><button class="btn sm" data-act="wtPeriod" data-p="${p-1}" ${p <= WT_FIRST ? 'disabled' : ''}>‹ 前の期</button><b style="padding:0 6px">${p}期（${wtYear(p)}/8/21〜${wtYear(p)+1}/8/20）</b><button class="btn sm" data-act="wtPeriod" data-p="${p+1}" ${p >= WT_FIRST + 15 ? 'disabled' : ''}>次の期 ›</button></div></div>
+    <div class="inline" style="justify-content:flex-end;gap:8px;margin-bottom:8px"><button class="btn sm" data-act="wtSnapSave" title="この期のAI業務実績（時間実績・施策）を、日付の名前で保存します">💾 データ保存</button><button class="btn sm" data-act="wtSnapOpen" title="保存したデータの確認・読み込み">📂 保存データ閲覧</button></div>
     <div class="wt-tabs"><button class="${S.wtTab !== 'ms' ? 'on' : ''}" data-act="wtTab" data-t="time">⏱ 時間実績</button><button class="${S.wtTab === 'ms' ? 'on' : ''}" data-act="wtTab" data-t="ms">📋 施策の実績＆予定</button></div>
     ${S.wtTab === 'ms' ? msViewHtml(p) : `${miss.length ? `<div class="card" style="margin-bottom:14px;border-color:#f3d6b4;background:var(--warn-soft)"><div class="small">設定のメンバーに見つからない人がいます：${esc(miss.join('、'))}（在籍にチェックが入っているか確認してください）</div></div>` : ''}
     <div class="card" style="margin-bottom:14px"><div class="zone-h wtzh" style="margin-bottom:10px"><span class="zi">⏱</span>時間の表<span class="zs">各月度のマスに「時間（h）」を入力すると、3か月・上期・下期・期の合計が自動で計算されます</span><button class="btn sm wt-add" data-act="wtAddOpen" title="メンバーを1人追加">＋ メンバー追加</button></div>
@@ -2155,13 +2196,13 @@ function msRecs(p){ return S.data.worktime.filter(r => r.memberId === '__ms__' &
 const MS_GRPS = ['施工','計画','積算','全体'];
 const MS_GCOL = {'施工':'#1d6fb8','計画':'#2a9d6f','積算':'#e08a1e','全体':'#6b7280'};
 function msDefaultGrp(t){ t = String(t||''); if(/計画Gr/i.test(t)) return '計画'; if(/積算/.test(t)) return '積算'; if(/スケルトン|現場NOTE/.test(t)) return '施工'; return '全体'; }   // 初期値（あとで画面から変更可）
-function msData(r){ const h = r.hours || {}; return {id:r.id, no:h.no, title:h.title||'', kubun:h.kubun||'', grp:MS_GRPS.includes(h.grp) ? h.grp : msDefaultGrp(h.title), note:h.note||'', done:!!h.done, rows:Array.isArray(h.rows) ? h.rows.map(x => ({n:msNormName(x && x.n), a:msNum(x && x.a), f:msNum(x && x.f)})) : []}; }
+function msData(r){ const h = r.hours || {}; return {id:r.id, no:h.no, title:h.title||'', kubun:h.kubun||'', grp:MS_GRPS.includes(h.grp) ? h.grp : msDefaultGrp(h.title), note:h.note||'', done:!!h.done, rows:Array.isArray(h.rows) ? h.rows.map(x => ({n:msNormName(x && x.n), a:msNum(x && x.a), f:msNum(x && x.f), s:(x && x.s != null && x.s !== '') ? msNum(x.s) : null})) : [], ta:(h.ta == null || h.ta === '') ? null : msNum(h.ta), tf:(h.tf == null || h.tf === '') ? null : msNum(h.tf)}; }
 function msList(p, done){ return msRecs(p).map(msData).filter(x => !!x.done === !!done).sort((a, b) => (Number(a.no)||9999) - (Number(b.no)||9999) || a.title.localeCompare(b.title)); }
 async function msSave(p, d){
   const old = S.data.worktime.find(x => x.id === d.id);
   const rec = old ? JSON.parse(JSON.stringify(old)) : {id:d.id, period:p, memberId:'__ms__', hours:{}, items:[]};
   rec.period = p; rec.memberId = '__ms__';
-  rec.hours = {no:d.no === '' || d.no == null ? '' : Number(d.no), title:d.title, kubun:d.kubun, grp:d.grp, note:d.note, done:!!d.done, rows:d.rows.map(x => ({n:x.n, a:x.a, f:x.f}))};
+  rec.hours = {no:d.no === '' || d.no == null ? '' : Number(d.no), title:d.title, kubun:d.kubun, grp:d.grp, note:d.note, done:!!d.done, ta:d.ta == null ? null : d.ta, tf:d.tf == null ? null : d.tf, rows:d.rows.map(x => ({n:x.n, a:x.a, f:x.f, s:x.s == null ? null : x.s}))};
   await saveRec('worktime', rec);
 }
 function msGet(id){ const r = S.data.worktime.find(x => x.id === id); return r ? msData(r) : null; }
@@ -2194,6 +2235,9 @@ const msH = v => wtFmt(v, true);
 function msByPerson(p){
   const all = msList(p, false).concat(msList(p, true)); const map = new Map();
   all.forEach(d => d.rows.forEach(x => { if(!x.n) return; const o = map.get(x.n) || {n:x.n, a:0, f:0, cnt:0}; o.a += x.a; o.f += x.f; o.cnt++; map.set(x.n, o); }));
+  const wtA = m => wtSum(p, m.id, [0,1,2,3,4,5,6,7,8,9,10,11]);
+  map.forEach(o => { const m = wtTargets().find(t => msNormName(t.name) === o.n); o.a = m ? wtA(m) : 0; });
+  wtTargets().forEach(m => { const n = msNormName(m.name), a = wtA(m); if(a > 0 && !map.has(n)) map.set(n, {n, a, f:0, cnt:0}); });
   const order = (msMems() || []).map(x => x.n).concat(wtTargets().map(m => msNormName(m.name)));
   return [...map.values()].sort((a, b) => { const ia = order.indexOf(a.n), ib = order.indexOf(b.n); return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || (b.a + b.f) - (a.a + a.f); });
 }
@@ -2225,7 +2269,7 @@ function msSummaryHtml(p){
   const grpRows = MS_GRPS.map(g => { const xs = P.filter(x => msGroup(x.n) === g); return {g, a:xs.reduce((s, x) => s + x.a, 0), f:xs.reduce((s, x) => s + x.f, 0), n:xs.length}; }).filter(x => x.n);
   const pRows = P.map(x => `<tr><td class="l">${msAv(x.n, 20)} ${esc(x.n)}</td><td class="l">${msGroup(x.n) ? `<span class="tag" style="background:${MS_GCOL[msGroup(x.n)]};color:#fff">${msGroup(x.n)}</span>` : '<span class="small muted">—</span>'}</td><td>${x.cnt}</td><td>${msH(x.a)}</td><td>${msH(x.f)}</td><td><b>${msH(x.a + x.f)}</b></td><td class="l">${msProg(x.a, x.f)}</td></tr>`).join('');
   const gRows = grpRows.map(x => `<tr class="sub"><td class="l" colspan="3"><span class="tag" style="background:${MS_GCOL[x.g]};color:#fff">${x.g}</span> グループ計（${x.n}名）</td><td>${msH(x.a)}</td><td>${msH(x.f)}</td><td><b>${msH(x.a + x.f)}</b></td><td class="l">${msProg(x.a, x.f)}</td></tr>`).join('');
-  return `<div class="ms-kpis">${kpi('対応中の施策', act.length + '件', done.length ? `中止・延期 ${done.length}件` : '')}${kpi('実績 合計', wtFmt(A) + ' h')}${kpi('今後の予定 合計', wtFmt(F) + ' h')}${kpi('実績＋予定（想定）', wtFmt(A + F) + ' h', A + F ? `進捗 ${Math.round(A / (A + F) * 100)}%` : '')}</div>
+  return `<div class="ms-kpis">${kpi('対応中の施策', act.length + '件', done.length ? `中止・延期 ${done.length}件` : '')}${kpi('実績 合計', wtFmt(A) + ' h', '時間実績の合計')}${kpi('今後の予定 合計', wtFmt(F) + ' h')}${kpi('実績＋予定（想定）', wtFmt(A + F) + ' h', A + F ? `進捗 ${Math.round(A / (A + F) * 100)}%` : '')}</div>
     <div class="card" style="margin-bottom:14px"><div class="zone-h wtzh" style="margin-bottom:10px"><span class="zi">👤</span>担当者別の時間<span class="zs">全施策の合計。「想定」＝実績＋今後の予定</span><button class="btn sm wt-add" data-act="msMemOpen" title="施策の担当者を登録・編集">＋ メンバー追加</button></div>
       <div class="wt-scroll"><table class="wt ms-t"><thead><tr><th class="l">担当者</th><th class="l">グループ</th><th>施策数</th><th>実績</th><th>今後の予定</th><th>想定</th><th class="l">進捗</th></tr></thead>
       <tbody>${pRows || '<tr><td colspan="7" class="l muted">まだ担当者がいません</td></tr>'}${gRows}<tr class="year"><td class="l" colspan="3">合計</td><td>${msH(A)}</td><td>${msH(F)}</td><td>${msH(A + F)}</td><td class="l">${msProg(A, F)}</td></tr></tbody></table></div>
@@ -2236,10 +2280,10 @@ function msFilt(list){ const F = S.msF || {}; return list.filter(d => (!F.g || d
 function msFilterLabel(){ const F = S.msF || {}; return [F.g ? `グループ：${F.g}` : '', F.n ? `担当者：${F.n}` : ''].filter(Boolean).join('／'); }
 function msChartHtml(p){
   const F = S.msF || {}, act = msFilt(msList(p, false));
-  const sItems = act.map(d => { const rs = F.n ? d.rows.filter(x => x.n === F.n) : d.rows; return {label:`${d.no !== '' && d.no != null ? 'No.' + d.no + ' ' : ''}${d.title || '（無題）'}`, a:rs.reduce((s, x) => s + x.a, 0), f:rs.reduce((s, x) => s + x.f, 0)}; });
+  const sItems = act.map(d => { const rs = F.n ? d.rows.filter(x => x.n === F.n) : d.rows; return {label:`${d.no !== '' && d.no != null ? 'No.' + d.no + ' ' : ''}${d.title || '（無題）'}`, a:0, f:rs.reduce((s, x) => s + x.f, 0)}; });
   const A = sItems.reduce((s, x) => s + x.a, 0), Fu = sItems.reduce((s, x) => s + x.f, 0);
   return `<div class="card" style="margin-bottom:14px"><div class="zone-h wtzh" style="margin-bottom:10px"><span class="zi">📊</span>施策別の時間<span class="zs">${msFilterLabel() ? `絞り込み中（${esc(msFilterLabel())}）` : '対応中の施策ごとの、担当者全員の合計'}${F.n ? '。棒は' + esc(F.n) + 'さんの時間だけ' : ''}</span></div>
-      <div class="inline" style="justify-content:space-between;flex-wrap:wrap;gap:8px">${msLegend()}<span class="small">${act.length}件　実績 <b>${wtFmt(A)}h</b>　今後の予定 <b>${wtFmt(Fu)}h</b>　想定 <b>${wtFmt(A + Fu)}h</b></span></div>${msBarSvg(sItems)}</div>`;
+      <div class="inline" style="justify-content:space-between;flex-wrap:wrap;gap:8px">${msLegend()}<span class="small">${act.length}件　今後の予定 <b>${wtFmt(Fu)}h</b></span></div>${msBarSvg(sItems)}</div>`;
 }
 function msFilterBar(p){
   const F = S.msF || {}, names = msByPerson(p).map(x => x.n);
@@ -2249,13 +2293,14 @@ function msFilterBar(p){
     ${F.g || F.n ? '<button class="btn sm" data-act="msFilterClear">解除</button>' : ''}<span class="small muted">「施策別の時間」と「施策一覧」に反映されます</span></div>`;
 }
 
+const msEst = x => x.s == null ? x.a + x.f : x.s;   // 想定（初期値＝元の実績＋予定、直接直せる）
 function msCardHtml(d){
-  const A = d.rows.reduce((s, x) => s + x.a, 0), F = d.rows.reduce((s, x) => s + x.f, 0);
+  const A = d.rows.reduce((s, x) => s + x.a, 0), F = d.rows.reduce((s, x) => s + x.f, 0), E = d.rows.reduce((s, x) => s + msEst(x), 0);
   const names = [...new Set(wtTargets().map(m => m.name).concat(msByPerson(S.wtPeriod).map(x => x.n)))];
   const rows = d.rows.map((x, k) => `<tr><td class="l"><span class="inline" style="gap:6px;flex-wrap:nowrap">${msAv(x.n, 20)}<select class="inp" style="width:auto;min-width:120px" data-chg="msRow" data-id="${d.id}" data-k="${k}" data-f="n"><option value="">担当者を選択</option>${(msMems() || []).map(m => `<option ${m.n === x.n ? 'selected' : ''}>${esc(m.n)}</option>`).join('')}${x.n && !msMemEntry(x.n) ? `<option selected>${esc(x.n)}</option>` : ''}</select></span></td>
-      <td><input class="inp wtin" inputmode="decimal" autocomplete="off" value="${x.a ? wtFmt(x.a) : ''}" placeholder="0" data-chg="msRow" data-id="${d.id}" data-k="${k}" data-f="a"></td>
       <td><input class="inp wtin" inputmode="decimal" autocomplete="off" value="${x.f ? wtFmt(x.f) : ''}" placeholder="0" data-chg="msRow" data-id="${d.id}" data-k="${k}" data-f="f"></td>
-      <td><b>${msH(x.a + x.f)}</b></td><td><button class="btn sm ghost" data-act="msRowDel" data-id="${d.id}" data-k="${k}" title="この担当者を外す">✕</button></td></tr>`).join('');
+      <td><input class="inp wtin" inputmode="decimal" autocomplete="off" value="${msEst(x) ? wtFmt(msEst(x)) : ''}" placeholder="0" data-chg="msRow" data-id="${d.id}" data-k="${k}" data-f="s"></td>
+      <td><button class="btn sm ghost" data-act="msRowDel" data-id="${d.id}" data-k="${k}" title="この担当者を外す">✕</button></td></tr>`).join('');
   return `<div class="ms-card ${d.done ? 'done' : ''}">
     <div class="ms-top"><div class="ms-head"><span class="small muted">No.</span><input class="inp" style="width:54px;text-align:center" value="${esc(d.no == null ? '' : d.no)}" data-chg="msField" data-id="${d.id}" data-f="no">
       <select class="inp ms-grp" style="width:auto;background:${MS_GCOL[d.grp]};color:#fff;font-weight:700;border-color:${MS_GCOL[d.grp]}" data-chg="msField" data-id="${d.id}" data-f="grp" title="グループ">${MS_GRPS.map(g => `<option ${g === d.grp ? 'selected' : ''} style="background:#fff;color:#222">${g}</option>`).join('')}</select>
@@ -2265,8 +2310,8 @@ function msCardHtml(d){
       <button class="btn sm danger" data-act="msDel" data-id="${d.id}">削除</button></div>
     <input class="inp" style="width:100%;margin-top:8px;font-weight:700;font-size:15px;background:#fff" value="${esc(d.title)}" placeholder="施策名" data-chg="msField" data-id="${d.id}" data-f="title"></div>
     <div class="ms-body"><textarea class="inp" rows="2" style="width:100%;margin:0 0 8px" placeholder="実施内容（例：成果物の動作確認、打合せ）" data-chg="msField" data-id="${d.id}" data-f="note">${esc(d.note)}</textarea>
-    <div class="wt-scroll"><table class="wt ms-t"><thead><tr><th class="l">担当者</th><th>実績（h）</th><th>今後の予定（h）</th><th>想定</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="5" class="l small muted">担当者がいません</td></tr>'}<tr class="sub"><td class="l">施策の合計</td><td>${msH(A)}</td><td>${msH(F)}</td><td>${msH(A + F)}</td><td></td></tr></tbody></table></div>
+    <div class="wt-scroll"><table class="wt ms-t"><thead><tr><th class="l">担当者</th><th>今後の予定（h）</th><th>想定（h）</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="4" class="l small muted">担当者がいません</td></tr>'}<tr class="sub"><td class="l">施策の合計</td><td>${msH(F)}</td><td><b>${msH(E)}</b></td><td></td></tr></tbody></table></div>
     <button class="btn sm" style="margin-top:8px" data-act="msRowAdd" data-id="${d.id}">＋ 担当者を追加</button>
   </div></div>`;
 }
