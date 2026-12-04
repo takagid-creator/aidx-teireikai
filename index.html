@@ -315,7 +315,11 @@ table.wt.ms-t thead tr:first-child th:first-child,table.wt.ms-t td:first-child{p
 table.wt tr.year .ms-prog{background:rgba(255,255,255,.3)}table.wt tr.year .ms-prog i{background:#fff}
 .ms-list{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
 .ms-filter{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:14px;position:sticky;top:64px;z-index:5;box-shadow:0 2px 6px rgba(20,50,100,.06)}
-.ms-card{border:2px solid #b9cde9;border-radius:14px;background:var(--surface);min-width:0;overflow:hidden;box-shadow:0 2px 8px rgba(20,50,100,.08)}.ms-card{scroll-margin-top:150px}.ms-new{animation:msnew 2.5s ease-out}@keyframes msnew{0%,60%{box-shadow:0 0 0 4px #f2b84b,0 2px 8px rgba(20,50,100,.08)}100%{box-shadow:0 2px 8px rgba(20,50,100,.08)}}.ms-card.done{opacity:.75;border-color:#d5d9e0}
+.ms-card{border:2px solid #b9cde9;border-radius:14px;background:var(--surface);min-width:0;overflow:hidden;box-shadow:0 2px 8px rgba(20,50,100,.08)}.ms-chip{display:inline-flex;align-items:center;gap:3px;background:#fff;border:1px solid #b9cde9;border-radius:999px;padding:1px 8px 1px 3px;font-size:12px;font-weight:600;white-space:nowrap}
+.ms-acc{display:flex;align-items:center;gap:8px;width:100%;border:0;background:#f7faff;padding:7px 12px;font:inherit;font-size:13px;font-weight:600;color:#2a4a7a;cursor:pointer;text-align:left}.ms-acc:hover{background:#eaf2fd}.ms-acc.open{border-bottom:1px solid #d3e0f1}
+.ms-sum{margin-left:auto;font-weight:700;color:#1f4f99}.ms-arw{font-size:10px}
+.ms-body[hidden]{display:none}
+.ms-card{scroll-margin-top:150px}.ms-new{animation:msnew 2.5s ease-out}@keyframes msnew{0%,60%{box-shadow:0 0 0 4px #f2b84b,0 2px 8px rgba(20,50,100,.08)}100%{box-shadow:0 2px 8px rgba(20,50,100,.08)}}.ms-card.done{opacity:.75;border-color:#d5d9e0}
 .ms-top{background:linear-gradient(180deg,#e4eefb,#f1f6fd);border-bottom:2px solid #b9cde9;padding:10px 12px}.ms-card.done .ms-top{background:#f0f1f4;border-bottom-color:#d5d9e0}
 .ms-body{padding:10px 12px 12px}.ms-body .wt-scroll{max-width:900px}.ms-body textarea{max-width:900px}
 .ms-head{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -385,7 +389,7 @@ input.wtin{width:78px;text-align:right;padding:4px 6px}
    配布する「専用リンク（…/#gas=URL）」を最初に1回開くと、その端末に保存されます。
    ============================================================ */
 const DEFAULT_GAS_URL = '';  // 直接配布版：URLを埋め込み済み（GitHubには載せないこと）
-const APP_VERSION = '76';
+const APP_VERSION = '77';
 
 const LSK = {cache:'aidx_cache_v1', data:'aidx_data_v1', me:'aidx_me', gas:'aidx_gas_url', seen:'aidx_msg_seen'};
 const TABLES = ['members','meetings','minutes','files','messages','polls','answers','worktime'];
@@ -1508,8 +1512,10 @@ const ACT = {
   msAdd: async () => { const p = S.wtPeriod, all = msRecs(p).map(msData), mx = Math.max(0, ...all.filter(x => !x.done && Number(x.no) < 99).map(x => Number(x.no) || 0));
     await msSave(p, {id:'ms' + p + '_' + Date.now().toString(36), no:mx + 1, title:'', kubun:'', grp:(S.msF && S.msF.g) || '全体', note:'', done:false, rows:[{n:'', a:0, f:0}]}); }
   ,
+  msToggle: el => { S.msOpen = S.msOpen || {}; const id = el.dataset.id; S.msOpen[id] = !S.msOpen[id]; const c = document.getElementById('msc_' + id), d = msGet(id); if(!c || !d) return render();
+    const o = !!S.msOpen[id]; c.querySelector('.ms-body').hidden = !o; const b = c.querySelector('.ms-acc'); b.classList.toggle('open', o); b.querySelector('.ms-arw').textContent = o ? '▼' : '▶'; },
   msAddGo: async () => { if(S.msF) S.msF.n = ''; const before = new Set(msRecs(S.wtPeriod).map(r => r.id)); await ACT.msAdd(); render();
-    const nr = msRecs(S.wtPeriod).find(r => !before.has(r.id)); if(!nr) return;
+    const nr = msRecs(S.wtPeriod).find(r => !before.has(r.id)); if(!nr) return; S.msOpen = S.msOpen || {}; S.msOpen[nr.id] = true; render();
     const el = document.getElementById('msc_' + nr.id); if(!el) return;
     el.scrollIntoView({behavior:'smooth', block:'start'}); el.classList.add('ms-new'); setTimeout(() => el.classList.remove('ms-new'), 2500);
     const ti = el.querySelector('input[data-f=title]'); if(ti) setTimeout(() => ti.focus({preventScroll:true}), 400); },
@@ -1965,6 +1971,7 @@ const CHG = {
     if(f === 'n'){ x.n = msNormName(el.value); el.value = x.n; await msSave(S.wtPeriod, d); render(); return; }
     const v = wtNormNum(el.value); if(isNaN(v)){ toast('数字で入力してください（例：1.5）','err'); el.value = x[f] ? wtFmt(x[f]) : ''; return; }
     x[f] = v; el.value = v ? wtFmt(v) : ''; await msSave(S.wtPeriod, d);
+    { const cc = document.getElementById('msc_' + d.id); if(cc){ const pp = cc.querySelector('.ms-pp'); if(pp) pp.innerHTML = msChips(d); const sm = cc.querySelector('.ms-sum'); if(sm) sm.textContent = `予定 ${msH(d.rows.reduce((q, y) => q + y.f, 0))}h　想定 ${msH(d.rows.reduce((q, y) => q + msEst(y), 0))}h`; } }
     const sub = el.closest('table') && el.closest('table').querySelector('tr.sub'); if(sub){ sub.children[1].textContent = msH(d.rows.reduce((q, y) => q + y.f, 0)); sub.children[2].innerHTML = `<b>${msH(d.rows.reduce((q, y) => q + msEst(y), 0))}</b>`; }
     msRefresh(); },
   wtGroupEdit: async el => { await wtSetGroup(el.dataset.id, el.value); render(); ACT.wtAddOpen(); },
@@ -2300,7 +2307,9 @@ function msFilterBar(p){
 }
 
 const msEst = x => x.s == null ? x.a + x.f : x.s;   // 想定（初期値＝元の実績＋予定、直接直せる）
+const msChips = d => { const ns = [...new Set(d.rows.map(x => x.n).filter(Boolean))]; return ns.length ? ns.map(n => `<span class="ms-chip">${msAv(n, 16)}${esc(n)}</span>`).join('') : '<span class="small muted">担当者未設定</span>'; };
 function msCardHtml(d){
+  const open = !!(S.msOpen && S.msOpen[d.id]);
   const A = d.rows.reduce((s, x) => s + x.a, 0), F = d.rows.reduce((s, x) => s + x.f, 0), E = d.rows.reduce((s, x) => s + msEst(x), 0);
   const names = [...new Set(wtTargets().map(m => m.name).concat(msByPerson(S.wtPeriod).map(x => x.n)))];
   const rows = d.rows.map((x, k) => `<tr><td class="l"><span class="inline" style="gap:6px;flex-wrap:nowrap">${msAv(x.n, 20)}<select class="inp" style="width:auto;min-width:120px" data-chg="msRow" data-id="${d.id}" data-k="${k}" data-f="n"><option value="">担当者を選択</option>${(msMems() || []).map(m => `<option ${m.n === x.n ? 'selected' : ''}>${esc(m.n)}</option>`).join('')}${x.n && !msMemEntry(x.n) ? `<option selected>${esc(x.n)}</option>` : ''}</select></span></td>
@@ -2311,11 +2320,12 @@ function msCardHtml(d){
     <div class="ms-top"><div class="ms-head"><span class="small muted">No.</span><input class="inp" style="width:54px;text-align:center" value="${esc(d.no == null ? '' : d.no)}" data-chg="msField" data-id="${d.id}" data-f="no">
       <select class="inp ms-grp" style="width:auto;background:${MS_GCOL[d.grp]};color:#fff;font-weight:700;border-color:${MS_GCOL[d.grp]}" data-chg="msField" data-id="${d.id}" data-f="grp" title="グループ">${MS_GRPS.map(g => `<option ${g === d.grp ? 'selected' : ''} style="background:#fff;color:#222">${g}</option>`).join('')}</select>
       <select class="inp" style="width:auto" data-chg="msField" data-id="${d.id}" data-f="kubun"><option value="">区分なし</option>${MS_KUBUN.map(k => `<option ${k === d.kubun ? 'selected' : ''}>${k}</option>`).join('')}</select>
-      <span style="flex:1"></span>
+      <span class="ms-pp inline" style="gap:4px;flex-wrap:wrap;flex:1;min-width:0">${msChips(d)}</span>
       <label class="small inline" style="gap:4px;cursor:pointer;white-space:nowrap"><input type="checkbox" ${d.done ? 'checked' : ''} data-chg="msField" data-id="${d.id}" data-f="done">中止・延期</label>
       <button class="btn sm danger" data-act="msDel" data-id="${d.id}">削除</button></div>
     <input class="inp" style="width:100%;margin-top:8px;font-weight:700;font-size:15px;background:#fff" value="${esc(d.title)}" placeholder="施策名" data-chg="msField" data-id="${d.id}" data-f="title"></div>
-    <div class="ms-body"><textarea class="inp" rows="2" style="width:100%;margin:0 0 8px" placeholder="実施内容（例：成果物の動作確認、打合せ）" data-chg="msField" data-id="${d.id}" data-f="note">${esc(d.note)}</textarea>
+    <button class="ms-acc ${open ? 'open' : ''}" data-act="msToggle" data-id="${d.id}"><span class="ms-arw">${open ? '▼' : '▶'}</span> 実施内容・担当者別の時間<span class="ms-sum">予定 ${msH(F)}h　想定 ${msH(E)}h</span></button>
+    <div class="ms-body" ${open ? '' : 'hidden'}><textarea class="inp" rows="2" style="width:100%;margin:0 0 8px" placeholder="実施内容（例：成果物の動作確認、打合せ）" data-chg="msField" data-id="${d.id}" data-f="note">${esc(d.note)}</textarea>
     <div class="wt-scroll"><table class="wt ms-t"><thead><tr><th class="l">担当者</th><th>今後の予定（h）</th><th>想定（h）</th><th></th></tr></thead>
       <tbody>${rows || '<tr><td colspan="4" class="l small muted">担当者がいません</td></tr>'}<tr class="sub"><td class="l">施策の合計</td><td>${msH(F)}</td><td><b>${msH(E)}</b></td><td></td></tr></tbody></table></div>
     <button class="btn sm" style="margin-top:8px" data-act="msRowAdd" data-id="${d.id}">＋ 担当者を追加</button>
